@@ -116,6 +116,12 @@ async fn handle_command(
                 DbResult::Error("Not connected".to_string())
             }
         }
+        DbCommand::ListDatabases(config) => {
+            match crate::db::connection::ConnectionManager::list_databases(&config).await {
+                Ok(dbs) => DbResult::DatabasesListed(dbs),
+                Err(e) => DbResult::Error(e.to_string()),
+            }
+        }
         DbCommand::DeleteRow { table, pk } => {
             if let Some(client) = connection_manager.client() {
                 let mut db_client = DbClient::new(client);

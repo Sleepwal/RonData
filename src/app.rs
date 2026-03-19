@@ -128,6 +128,12 @@ impl PgBrowserApp {
                     browser.set_status(format!("Deleted {} row(s)", rows_affected));
                 }
             }
+            DbResult::DatabasesListed(dbs) => {
+                self.connect_screen.set_databases(dbs);
+                self.connect_screen
+                    .set_status("Database list loaded".to_string(), false);
+                self.pending_operations.retain(|op| op != "list_dbs");
+            }
             DbResult::Error(error) => {
                 self.connect_screen
                     .set_status(format!("Error: {}", error), true);
@@ -160,6 +166,13 @@ impl PgBrowserApp {
                 self.connect_screen
                     .set_status("Testing connection...".to_string(), false);
                 self.send_command(DbCommand::TestConnection(config));
+            }
+            ConnectScreenAction::ListDatabases(config) => {
+                self.pending_operations.push("list_dbs".to_string());
+                self.connect_screen
+                    .set_status("Fetching database list...".to_string(), false);
+                self.connect_screen.set_db_fetch_pending(true);
+                self.send_command(DbCommand::ListDatabases(config));
             }
         }
     }

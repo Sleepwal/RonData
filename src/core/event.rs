@@ -23,6 +23,7 @@ pub enum DbCommand {
         table: String,
         pk: Vec<(String, CellValue)>,
     },
+    ListDatabases(ConnectionConfig),
 }
 
 #[derive(Debug, Clone)]
@@ -35,5 +36,6 @@ pub enum DbResult {
     RowUpdated { rows_affected: u64 },
     RowInserted { rows_affected: u64 },
     RowDeleted { rows_affected: u64 },
+    DatabasesListed(Vec<String>),
     Error(String),
 }

@@ -10,20 +10,31 @@ pub struct ConnectScreen {
     status_is_error: bool,
     password_prompt: PasswordPrompt,
     pending_action: Option<ConnectScreenAction>,
+    databases: Vec<String>,
+    db_fetch_pending: bool,
+    selected_db: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 pub enum ConnectScreenAction {
     Connect(ConnectionConfig),
     TestConnection(ConnectionConfig),
+    ListDatabases(ConnectionConfig),
 }
 
 struct PasswordPrompt {
     is_open: bool,
     password: String,
     config: Option<ConnectionConfig>,
-    is_test: bool,
+    mode: PasswordPromptMode,
     should_close: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum PasswordPromptMode {
+    Connect,
+    Test,
+    ListDatabases,
 }
 
 impl PasswordPrompt {
@@ -32,16 +43,16 @@ impl PasswordPrompt {
             is_open: false,
             password: String::new(),
             config: None,
-            is_test: false,
+            mode: PasswordPromptMode::Connect,
             should_close: false,
         }
     }
 
-    fn open(&mut self, config: ConnectionConfig, is_test: bool) {
+    fn open(&mut self, config: ConnectionConfig, mode: PasswordPromptMode) {
         self.is_open = true;
         self.password.clear();
         self.config = Some(config);
-        self.is_test = is_test;
+        self.mode = mode;
     }
 
     fn close(&mut self) {
@@ -53,10 +64,12 @@ impl PasswordPrompt {
         if let Some(mut config) = self.config.take() {
             config.password = Some(self.password.clone());
             self.is_open = false;
-            if self.is_test {
-                Some(ConnectScreenAction::TestConnection(config))
-            } else {
-                Some(ConnectScreenAction::Connect(config))
+            match self.mode {
+                PasswordPromptMode::Connect => Some(ConnectScreenAction::Connect(config)),
+                PasswordPromptMode::Test => Some(ConnectScreenAction::TestConnection(config)),
+                PasswordPromptMode::ListDatabases => {
+                    Some(ConnectScreenAction::ListDatabases(config))
+                }
             }
         } else {
             None
@@ -118,6 +131,9 @@ impl ConnectScreen {
             status_is_error: false,
             password_prompt: PasswordPrompt::new(),
             pending_action: None,
+            databases: Vec::new(),
+            db_fetch_pending: false,
+            selected_db: None,
         }
     }
 
@@ -133,6 +149,15 @@ impl ConnectScreen {
 
     pub fn clear_status(&mut self) {
         self.status_message = None;
+    }
+
+    pub fn set_databases(&mut self, dbs: Vec<String>) {
+        self.databases = dbs;
+        self.db_fetch_pending = false;
+    }
+
+    pub fn set_db_fetch_pending(&mut self, pending: bool) {
+        self.db_fetch_pending = pending;
     }
 
     fn needs_password(config: &ConnectionConfig) -> bool {
@@ -174,7 +199,11 @@ impl ConnectScreen {
                                     format!("{} 🔒", conn.display_name())
                                 };
                                 if ui.selectable_label(is_selected, label).clicked() {
-                                    self.selected_connection = Some(idx);
+                                    if self.selected_connection != Some(idx) {
+                                        self.selected_connection = Some(idx);
+                                        self.databases.clear();
+                                        self.selected_db = None;
+                                    }
                                 }
                             }
                         });
@@ -198,6 +227,8 @@ impl ConnectScreen {
                                     let _ = store.delete_connection(&conn.id);
                                     self.refresh_connections();
                                     self.selected_connection = None;
+                                    self.databases.clear();
+                                    self.selected_db = None;
                                 }
                             }
                         }
@@ -206,67 +237,122 @@ impl ConnectScreen {
 
                 ui.separator();
 
+                // Clone the parts we need before the vertical closure
+                let selected_idx = self.selected_connection;
+                let conn_clone = selected_idx.and_then(|idx| self.connections.get(idx).cloned());
+
                 ui.vertical(|ui| {
-                    ui.set_width(300.0);
+                    ui.set_width(320.0);
 
-                    if let Some(idx) = self.selected_connection {
-                        if let Some(conn) = self.connections.get(idx) {
-                            ui.label("Connection Details:");
-                            ui.add_space(10.0);
+                    if let Some(conn) = conn_clone {
+                        ui.label("Connection Details:");
+                        ui.add_space(10.0);
 
-                            egui::Grid::new("connection_details")
-                                .num_columns(2)
-                                .spacing([10.0, 8.0])
-                                .show(ui, |ui| {
-                                    ui.label("Name:");
-                                    ui.label(&conn.name);
-                                    ui.end_row();
+                        // Determine effective database name to display
+                        let display_db = self
+                            .selected_db
+                            .clone()
+                            .unwrap_or_else(|| conn.database.clone());
 
-                                    ui.label("Host:");
-                                    ui.label(format!("{}:{}", conn.host, conn.port));
-                                    ui.end_row();
+                        egui::Grid::new("connection_details")
+                            .num_columns(2)
+                            .spacing([10.0, 8.0])
+                            .show(ui, |ui| {
+                                ui.label("Name:");
+                                ui.label(&conn.name);
+                                ui.end_row();
 
-                                    ui.label("Database:");
-                                    ui.label(&conn.database);
-                                    ui.end_row();
+                                ui.label("Host:");
+                                ui.label(format!("{}:{}", conn.host, conn.port));
+                                ui.end_row();
 
-                                    ui.label("Username:");
-                                    ui.label(&conn.username);
-                                    ui.end_row();
-
-                                    ui.label("SSL:");
-                                    ui.label(if conn.use_ssl { "Yes" } else { "No" });
-                                    ui.end_row();
-
-                                    ui.label("Password:");
-                                    let has_pwd = !Self::needs_password(conn);
-                                    ui.label(if has_pwd {
-                                        "✓ Saved"
-                                    } else {
-                                        "🔒 Required"
-                                    });
-                                    ui.end_row();
-                                });
-
-                            ui.add_space(20.0);
-
-                            if ui.button("Connect").clicked() {
-                                if Self::needs_password(conn) {
-                                    self.password_prompt.open(conn.clone(), false);
+                                ui.label("Database:");
+                                if self.databases.is_empty() {
+                                    ui.label(&display_db);
                                 } else {
-                                    action = Some(ConnectScreenAction::Connect(conn.clone()));
+                                    egui::ComboBox::from_id_salt("db_selector")
+                                        .selected_text(&display_db)
+                                        .show_ui(ui, |ui| {
+                                            for db in &self.databases {
+                                                let is_selected = self
+                                                    .selected_db
+                                                    .as_deref()
+                                                    .map(|s| s == db)
+                                                    .unwrap_or(db == &conn.database);
+                                                if ui
+                                                    .selectable_label(is_selected, db)
+                                                    .clicked()
+                                                {
+                                                    self.selected_db = Some(db.clone());
+                                                }
+                                            }
+                                        });
+                                }
+                                ui.end_row();
+
+                                ui.label("Username:");
+                                ui.label(&conn.username);
+                                ui.end_row();
+
+                                ui.label("SSL:");
+                                ui.label(if conn.use_ssl { "Yes" } else { "No" });
+                                ui.end_row();
+
+                                ui.label("Password:");
+                                let has_pwd = !Self::needs_password(&conn);
+                                ui.label(if has_pwd {
+                                    "✓ Saved"
+                                } else {
+                                    "🔒 Required"
+                                });
+                                ui.end_row();
+                            });
+
+                        ui.add_space(20.0);
+
+                        ui.horizontal(|ui| {
+                            if ui.button("Connect").clicked() {
+                                let mut target = conn.clone();
+                                if let Some(ref db) = self.selected_db {
+                                    target.database = db.clone();
+                                }
+                                if Self::needs_password(&target) {
+                                    self.password_prompt
+                                        .open(target, PasswordPromptMode::Connect);
+                                } else {
+                                    action = Some(ConnectScreenAction::Connect(target));
                                 }
                             }
 
                             if ui.button("Test Connection").clicked() {
-                                if Self::needs_password(conn) {
-                                    self.password_prompt.open(conn.clone(), true);
+                                if Self::needs_password(&conn) {
+                                    self.password_prompt
+                                        .open(conn.clone(), PasswordPromptMode::Test);
                                 } else {
                                     action =
                                         Some(ConnectScreenAction::TestConnection(conn.clone()));
                                 }
                             }
-                        }
+
+                            let list_btn_text = if self.db_fetch_pending {
+                                "Loading..."
+                            } else {
+                                "List Databases"
+                            };
+                            let list_btn =
+                                ui.add_enabled(!self.db_fetch_pending, egui::Button::new(list_btn_text));
+                            if list_btn.clicked() {
+                                if Self::needs_password(&conn) {
+                                    self.password_prompt.open(
+                                        conn.clone(),
+                                        PasswordPromptMode::ListDatabases,
+                                    );
+                                } else {
+                                    action =
+                                        Some(ConnectScreenAction::ListDatabases(conn.clone()));
+                                }
+                            }
+                        });
                     } else {
                         ui.label("Select or create a connection");
                     }

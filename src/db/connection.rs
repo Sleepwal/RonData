@@ -117,6 +117,49 @@ impl ConnectionManager {
 
         Ok((true, version))
     }
+
+    pub async fn list_databases(config: &ConnectionConfig) -> Result<Vec<String>> {
+        let mut pg_config = Config::new();
+        pg_config
+            .host(&config.host)
+            .port(config.port)
+            .dbname("postgres")
+            .user(&config.username);
+
+        if let Some(ref password) = config.password {
+            pg_config.password(password);
+        }
+
+        let (client, connection) = pg_config.connect(NoTls).await.map_err(|e| {
+            let error_msg = match e.code() {
+                Some(code) => format!("PostgreSQL error {}: {}", code.code(), e),
+                None => format!("Connection failed: {} (check host/port/network)", e),
+            };
+            DbError::ConnectionError(error_msg)
+        })?;
+
+        let connection_handle = tokio::spawn(async move {
+            if let Err(e) = connection.await {
+                eprintln!("Connection error: {}", e);
+            }
+        });
+
+        let rows = client
+            .query(
+                "SELECT datname FROM pg_catalog.pg_database \
+                 WHERE datistemplate = false ORDER BY datname",
+                &[],
+            )
+            .await
+            .map_err(|e| DbError::ConnectionError(format!("Query failed: {}", e)))?;
+
+        let databases: Vec<String> = rows.iter().map(|row| row.get(0)).collect();
+
+        drop(client);
+        connection_handle.abort();
+
+        Ok(databases)
+    }
 }
 
 impl Default for ConnectionManager {
