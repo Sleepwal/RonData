@@ -1,0 +1,135 @@
+use std::sync::mpsc::{channel, Receiver, Sender};
+
+use eframe::NativeOptions;
+
+use crate::app::PgBrowserApp;
+use crate::core::{DbCommand, DbResult};
+
+mod app;
+mod core;
+mod db;
+mod model;
+mod storage;
+mod ui;
+
+fn main() -> eframe::Result {
+    let rt = tokio::runtime::Runtime::new().expect("Failed to create Tokio runtime");
+    let _enter = rt.enter();
+
+    let (command_tx, command_rx): (Sender<DbCommand>, Receiver<DbCommand>) = channel();
+    let (result_tx, result_rx): (Sender<DbResult>, Receiver<DbResult>) = channel();
+
+    std::thread::spawn(move || {
+        rt.block_on(run_db_worker(command_rx, result_tx));
+    });
+
+    let options = NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1200.0, 800.0])
+            .with_min_inner_size([800.0, 600.0]),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "PostgreSQL Database Browser",
+        options,
+        Box::new(|cc| Ok(Box::new(PgBrowserApp::new(cc, command_tx, result_rx)))),
+    )
+}
+
+async fn run_db_worker(command_rx: Receiver<DbCommand>, result_tx: Sender<DbResult>) {
+    use crate::db::connection::ConnectionManager;
+
+    let mut connection_manager = ConnectionManager::new();
+
+    while let Ok(command) = command_rx.recv() {
+        let result = handle_command(&mut connection_manager, command).await;
+        if result_tx.send(result).is_err() {
+            break;
+        }
+    }
+}
+
+async fn handle_command(
+    connection_manager: &mut crate::db::connection::ConnectionManager,
+    command: DbCommand,
+) -> DbResult {
+    use crate::core::DbResult;
+    use crate::db::client::DbClient;
+    use crate::db::schema::SchemaQueries;
+
+    match command {
+        DbCommand::Connect(config) => {
+            match connection_manager.connect(&config).await {
+                Ok(_) => DbResult::Connected,
+                Err(e) => DbResult::Error(e.to_string()),
+            }
+        }
+        DbCommand::Disconnect => {
+            match connection_manager.disconnect().await {
+                Ok(_) => DbResult::Disconnected,
+                Err(e) => DbResult::Error(e.to_string()),
+            }
+        }
+        DbCommand::TestConnection(config) => {
+            match crate::db::connection::ConnectionManager::test_connection(&config).await {
+                Ok((success, message)) => DbResult::ConnectionTested(success, message),
+                Err(e) => DbResult::ConnectionTested(false, e.to_string()),
+            }
+        }
+        DbCommand::FetchSchema => {
+            if let Some(client) = connection_manager.client() {
+                match SchemaQueries::fetch_all(client).await {
+                    Ok(tree) => DbResult::SchemaLoaded(tree),
+                    Err(e) => DbResult::Error(e.to_string()),
+                }
+            } else {
+                DbResult::Error("Not connected".to_string())
+            }
+        }
+        DbCommand::ExecuteQuery(query) => {
+            if let Some(client) = connection_manager.client() {
+                let mut db_client = DbClient::new(client);
+                match db_client.execute_query(&query).await {
+                    Ok(result) => DbResult::QueryResults(result),
+                    Err(e) => DbResult::Error(e.to_string()),
+                }
+            } else {
+                DbResult::Error("Not connected".to_string())
+            }
+        }
+        DbCommand::UpdateRow { table, pk, updates } => {
+            if let Some(client) = connection_manager.client() {
+                let mut db_client = DbClient::new(client);
+                match db_client.update_row(&table, &pk, &updates).await {
+                    Ok(rows_affected) => DbResult::RowUpdated { rows_affected },
+                    Err(e) => DbResult::Error(e.to_string()),
+                }
+            } else {
+                DbResult::Error("Not connected".to_string())
+            }
+        }
+        DbCommand::InsertRow { table, values } => {
+            if let Some(client) = connection_manager.client() {
+                let mut db_client = DbClient::new(client);
+                match db_client.insert_row(&table, &values).await {
+                    Ok(rows_affected) => DbResult::RowInserted { rows_affected },
+                    Err(e) => DbResult::Error(e.to_string()),
+                }
+            } else {
+                DbResult::Error("Not connected".to_string())
+            }
+        }
+        DbCommand::DeleteRow { table, pk } => {
+            if let Some(client) = connection_manager.client() {
+                let mut db_client = DbClient::new(client);
+                match db_client.delete_row(&table, &pk).await {
+                    Ok(rows_affected) => DbResult::RowDeleted { rows_affected },
+                    Err(e) => DbResult::Error(e.to_string()),
+                }
+            } else {
+                DbResult::Error("Not connected".to_string())
+            }
+        }
+    }
+}
