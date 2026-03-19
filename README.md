@@ -29,7 +29,7 @@ The application consists of two main screens:
 ```bash
 # Clone the repository
 git clone <repository-url>
-cd con_data
+cd ron_data
 
 # Build release version
 cargo build --release
@@ -38,7 +38,7 @@ cargo build --release
 cargo run
 ```
 
-The compiled binary will be available at `target/release/con_data` (or `con_data.exe` on Windows).
+The compiled binary will be available at `target/release/ron_data` (or `ron_data.exe` on Windows).
 
 ## Usage
 
@@ -89,9 +89,9 @@ The compiled binary will be available at `target/release/con_data` (or `con_data
 
 Connection configurations are stored in:
 
-- **Windows**: `%APPDATA%\con_data\connections.toml`
-- **macOS**: `~/Library/Application Support/con_data/connections.toml`
-- **Linux**: `~/.config/con_data/connections.toml`
+- **Windows**: `%APPDATA%\ron_data\connections.toml`
+- **macOS**: `~/Library/Application Support/ron_data/connections.toml`
+- **Linux**: `~/.config/ron_data/connections.toml`
 
 Passwords are never saved to disk for security reasons. You'll be prompted to enter them when connecting.
 

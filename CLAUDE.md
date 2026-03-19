@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a Rust project named `con_data` using Rust Edition 2024.
+This is a Rust project named `ron_data` using Rust Edition 2024.
 
 ## Build Commands
 
