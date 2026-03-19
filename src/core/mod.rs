@@ -1,5 +1,9 @@
+pub mod crypto;
 pub mod error;
 pub mod event;
+pub mod key_manager;
 
+pub use crypto::{decrypt, encrypt};
 pub use error::{DbError, Result};
 pub use event::{DbCommand, DbResult};
+pub use key_manager::get_or_create_master_key;

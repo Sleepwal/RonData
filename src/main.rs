@@ -1,4 +1,4 @@
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::NativeOptions;
 
@@ -59,18 +59,14 @@ async fn handle_command(
     use crate::db::schema::SchemaQueries;
 
     match command {
-        DbCommand::Connect(config) => {
-            match connection_manager.connect(&config).await {
-                Ok(_) => DbResult::Connected,
-                Err(e) => DbResult::Error(e.to_string()),
-            }
-        }
-        DbCommand::Disconnect => {
-            match connection_manager.disconnect().await {
-                Ok(_) => DbResult::Disconnected,
-                Err(e) => DbResult::Error(e.to_string()),
-            }
-        }
+        DbCommand::Connect(config) => match connection_manager.connect(&config).await {
+            Ok(_) => DbResult::Connected,
+            Err(e) => DbResult::Error(e.to_string()),
+        },
+        DbCommand::Disconnect => match connection_manager.disconnect().await {
+            Ok(_) => DbResult::Disconnected,
+            Err(e) => DbResult::Error(e.to_string()),
+        },
         DbCommand::TestConnection(config) => {
             match crate::db::connection::ConnectionManager::test_connection(&config).await {
                 Ok((success, message)) => DbResult::ConnectionTested(success, message),

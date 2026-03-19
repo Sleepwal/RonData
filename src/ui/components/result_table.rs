@@ -18,25 +18,34 @@ impl ResultTable {
         }
     }
 
-    pub fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        result: &mut QueryResultSet,
-    ) -> Option<TableAction> {
+    pub fn show(&mut self, ui: &mut egui::Ui, result: &mut QueryResultSet) -> Option<TableAction> {
         let mut action = None;
 
         match &mut result.result_type {
-            crate::model::query_result::QueryResultType::Select { columns, rows, total_rows } => {
+            crate::model::query_result::QueryResultType::Select {
+                columns,
+                rows,
+                total_rows,
+            } => {
                 self.show_select_result(ui, columns, rows, *total_rows, &mut action);
             }
             crate::model::query_result::QueryResultType::Insert { rows_affected } => {
-                ui.label(format!("✓ Insert completed. {} row(s) affected.", rows_affected));
+                ui.label(format!(
+                    "✓ Insert completed. {} row(s) affected.",
+                    rows_affected
+                ));
             }
             crate::model::query_result::QueryResultType::Update { rows_affected } => {
-                ui.label(format!("✓ Update completed. {} row(s) affected.", rows_affected));
+                ui.label(format!(
+                    "✓ Update completed. {} row(s) affected.",
+                    rows_affected
+                ));
             }
             crate::model::query_result::QueryResultType::Delete { rows_affected } => {
-                ui.label(format!("✓ Delete completed. {} row(s) affected.", rows_affected));
+                ui.label(format!(
+                    "✓ Delete completed. {} row(s) affected.",
+                    rows_affected
+                ));
             }
             crate::model::query_result::QueryResultType::Ddl { command, success } => {
                 if *success {
@@ -63,7 +72,12 @@ impl ResultTable {
         let end_idx = (start_idx + self.page_size).min(total_rows);
 
         ui.horizontal(|ui| {
-            ui.label(format!("Total rows: {} | Page {} of {}", total_rows, self.current_page + 1, total_pages));
+            ui.label(format!(
+                "Total rows: {} | Page {} of {}",
+                total_rows,
+                self.current_page + 1,
+                total_pages
+            ));
             ui.separator();
             if ui.button("◀ Previous").clicked() && self.current_page > 0 {
                 self.current_page -= 1;

@@ -2,8 +2,8 @@ use crate::core::{DbError, Result};
 use crate::model::cell_value::CellValue;
 use crate::model::query_result::{ColumnInfo, QueryResultSet, QueryResultType, Row};
 use chrono::TimeZone;
-use tokio_postgres::types::Type;
 use tokio_postgres::Client;
+use tokio_postgres::types::Type;
 
 pub struct DbClient<'a> {
     client: &'a Client,
@@ -20,13 +20,17 @@ impl<'a> DbClient<'a> {
         let trimmed = query.trim().to_uppercase();
 
         if trimmed.starts_with("SELECT") || trimmed.starts_with("WITH") {
-            self.execute_select(query, start.elapsed().as_millis()).await
+            self.execute_select(query, start.elapsed().as_millis())
+                .await
         } else if trimmed.starts_with("INSERT") {
-            self.execute_insert(query, start.elapsed().as_millis()).await
+            self.execute_insert(query, start.elapsed().as_millis())
+                .await
         } else if trimmed.starts_with("UPDATE") {
-            self.execute_update(query, start.elapsed().as_millis()).await
+            self.execute_update(query, start.elapsed().as_millis())
+                .await
         } else if trimmed.starts_with("DELETE") {
-            self.execute_delete(query, start.elapsed().as_millis()).await
+            self.execute_delete(query, start.elapsed().as_millis())
+                .await
         } else {
             self.execute_ddl(query, start.elapsed().as_millis()).await
         }
@@ -174,11 +178,7 @@ impl<'a> DbClient<'a> {
         Ok(rows_affected)
     }
 
-    pub async fn insert_row(
-        &mut self,
-        table: &str,
-        values: &[(String, CellValue)],
-    ) -> Result<u64> {
+    pub async fn insert_row(&mut self, table: &str, values: &[(String, CellValue)]) -> Result<u64> {
         if values.is_empty() {
             return Ok(0);
         }

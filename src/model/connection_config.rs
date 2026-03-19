@@ -10,7 +10,11 @@ pub struct ConnectionConfig {
     pub database: String,
     pub username: String,
     #[serde(skip_serializing)]
-    pub password: Option<String>,
+    pub password: Option<String>, // Runtime plaintext, not saved to file
+    #[serde(default)]
+    pub encrypted_password: Option<String>, // Encrypted password for storage
+    #[serde(default)]
+    pub save_password: bool, // Whether to save the password
     pub use_ssl: bool,
 }
 
@@ -24,6 +28,8 @@ impl ConnectionConfig {
             database,
             username,
             password: None,
+            encrypted_password: None,
+            save_password: false,
             use_ssl: false,
         }
     }
@@ -54,6 +60,8 @@ impl Default for ConnectionConfig {
             database: "postgres".to_string(),
             username: "postgres".to_string(),
             password: None,
+            encrypted_password: None,
+            save_password: false,
             use_ssl: false,
         }
     }

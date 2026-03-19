@@ -4,7 +4,7 @@ A desktop GUI application for browsing and querying PostgreSQL databases, built 
 
 ## Features
 
-- **Connection Management**: Save and manage multiple database connections
+- **Connection Management**: Save and manage multiple database connections with optional encrypted password storage
 - **Schema Browser**: Tree view of schemas, tables, views, and their columns
 - **SQL Editor**: Multiline editor with code highlighting for writing queries
 - **Query Results**: Paginated table view with editable cells
@@ -55,7 +55,8 @@ The compiled binary will be available at `target/release/ron_data` (or `ron_data
    - **Password**: Your PostgreSQL password (optional, can be entered at connect time)
    - **Use SSL**: Enable SSL connection
 4. Click "Test" to verify the connection
-5. Click "Save" to store the connection
+5. Check "Save Password" if you want to store the password (encrypted)
+6. Click "Save" to store the connection
 
 ### Connecting to a Database
 
@@ -87,13 +88,25 @@ The compiled binary will be available at `target/release/ron_data` (or `ron_data
 
 ## Configuration
 
+### Connection Files
+
 Connection configurations are stored in:
 
 - **Windows**: `%APPDATA%\ron_data\connections.toml`
 - **macOS**: `~/Library/Application Support/ron_data/connections.toml`
 - **Linux**: `~/.config/ron_data/connections.toml`
 
-Passwords are never saved to disk for security reasons. You'll be prompted to enter them when connecting.
+### Password Storage
+
+Passwords are stored with **AES-256-GCM encryption** using a two-part security system:
+
+1. **Master Key**: Stored in the system keyring (Windows Credential Manager / macOS Keychain / Linux Secret Service)
+2. **Encrypted Password**: Stored in the connections.toml file, encrypted with the master key
+
+This design ensures that:
+- Even if the config file is copied, passwords cannot be decrypted without the master key
+- The master key alone cannot reveal passwords without the encrypted data
+- You can choose not to save passwords by unchecking "Save Password" when creating/editing a connection
 
 ## Architecture
 
@@ -109,6 +122,8 @@ The application uses a multi-threaded architecture:
 - [tokio](https://tokio.rs/) - Async runtime
 - [tokio-postgres](https://docs.rs/tokio-postgres/) - Async PostgreSQL driver
 - [serde](https://serde.rs/) + [toml](https://github.com/toml-rs/toml) - Configuration serialization
+- [aes-gcm](https://docs.rs/aes-gcm/) - AES-256-GCM encryption for password storage
+- [keyring](https://docs.rs/keyring/) - System keyring integration for secure key storage
 
 ## License
 

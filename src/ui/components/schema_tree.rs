@@ -46,7 +46,8 @@ impl SchemaTreeView {
                         Some(TreeItem::Schema(ref name)) if name == &schema.name
                     );
 
-                    let response = ui.selectable_label(is_selected, format!("{} {}", schema_icon, schema.name));
+                    let response = ui
+                        .selectable_label(is_selected, format!("{} {}", schema_icon, schema.name));
                     if response.clicked() {
                         self.selected_item = Some(TreeItem::Schema(schema.name.clone()));
                     }
@@ -75,35 +76,59 @@ impl SchemaTreeView {
         action
     }
 
-    fn show_table(&mut self, ui: &mut egui::Ui, schema_name: &str, table: &Table, action: &mut Option<TreeAction>) {
+    fn show_table(
+        &mut self,
+        ui: &mut egui::Ui,
+        schema_name: &str,
+        table: &Table,
+        action: &mut Option<TreeAction>,
+    ) {
         let is_selected = matches!(
             self.selected_item,
             Some(TreeItem::Table(ref s, ref t)) if s == schema_name && t == &table.name
         );
 
         ui.horizontal(|ui| {
-            let response = ui
-                .selectable_label(is_selected, format!("📋 {} ({} rows)", table.name, table.estimated_rows));
+            let response = ui.selectable_label(
+                is_selected,
+                format!("📋 {} ({} rows)", table.name, table.estimated_rows),
+            );
 
             response.context_menu(|ui| {
                 if ui.button("Select * FROM").clicked() {
-                    *action = Some(TreeAction::SelectTable(schema_name.to_string(), table.name.clone()));
+                    *action = Some(TreeAction::SelectTable(
+                        schema_name.to_string(),
+                        table.name.clone(),
+                    ));
                     ui.close_menu();
                 }
                 if ui.button("Show Structure").clicked() {
-                    *action = Some(TreeAction::ShowStructure(schema_name.to_string(), table.name.clone()));
+                    *action = Some(TreeAction::ShowStructure(
+                        schema_name.to_string(),
+                        table.name.clone(),
+                    ));
                     ui.close_menu();
                 }
             });
 
             if response.clicked() {
-                self.selected_item = Some(TreeItem::Table(schema_name.to_string(), table.name.clone()));
-                *action = Some(TreeAction::SelectTable(schema_name.to_string(), table.name.clone()));
+                self.selected_item =
+                    Some(TreeItem::Table(schema_name.to_string(), table.name.clone()));
+                *action = Some(TreeAction::SelectTable(
+                    schema_name.to_string(),
+                    table.name.clone(),
+                ));
             }
         });
     }
 
-    fn show_view(&mut self, ui: &mut egui::Ui, schema_name: &str, view: &View, action: &mut Option<TreeAction>) {
+    fn show_view(
+        &mut self,
+        ui: &mut egui::Ui,
+        schema_name: &str,
+        view: &View,
+        action: &mut Option<TreeAction>,
+    ) {
         let is_selected = matches!(
             self.selected_item,
             Some(TreeItem::View(ref s, ref v)) if s == schema_name && v == &view.name
@@ -113,8 +138,12 @@ impl SchemaTreeView {
             let response = ui.selectable_label(is_selected, format!("👁 {}", view.name));
 
             if response.clicked() {
-                self.selected_item = Some(TreeItem::View(schema_name.to_string(), view.name.clone()));
-                *action = Some(TreeAction::SelectView(schema_name.to_string(), view.name.clone()));
+                self.selected_item =
+                    Some(TreeItem::View(schema_name.to_string(), view.name.clone()));
+                *action = Some(TreeAction::SelectView(
+                    schema_name.to_string(),
+                    view.name.clone(),
+                ));
             }
         });
     }

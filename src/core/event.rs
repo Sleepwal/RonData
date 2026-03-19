@@ -1,7 +1,7 @@
+use crate::model::cell_value::CellValue;
 use crate::model::connection_config::ConnectionConfig;
 use crate::model::query_result::QueryResultSet;
 use crate::model::schema::SchemaTree;
-use crate::model::cell_value::CellValue;
 
 #[derive(Debug, Clone)]
 pub enum DbCommand {

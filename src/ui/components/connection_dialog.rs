@@ -60,7 +60,11 @@ impl ConnectionDialog {
             return;
         }
 
-        let title = if self.is_new { "New Connection" } else { "Edit Connection" };
+        let title = if self.is_new {
+            "New Connection"
+        } else {
+            "Edit Connection"
+        };
         self.should_close = false;
 
         let mut is_open = self.is_open;
@@ -98,6 +102,10 @@ impl ConnectionDialog {
 
                         ui.label("Password:");
                         ui.add(egui::TextEdit::singleline(&mut self.temp_password).password(true));
+                        ui.end_row();
+
+                        ui.label("Save Password:");
+                        ui.checkbox(&mut self.config.save_password, "");
                         ui.end_row();
 
                         ui.label("Use SSL:");

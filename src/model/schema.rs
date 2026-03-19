@@ -56,7 +56,9 @@ pub struct Index {
 
 impl SchemaTree {
     pub fn new() -> Self {
-        Self { schemas: Vec::new() }
+        Self {
+            schemas: Vec::new(),
+        }
     }
 
     pub fn add_schema(&mut self, schema: Schema) {

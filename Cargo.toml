@@ -29,3 +29,9 @@ thiserror = "2.0"
 # Utilities
 dirs = "5.0"
 tracing = "0.1"
+
+# Encryption
+aes-gcm = "0.10"
+keyring = { version = "3.6", features = ["windows-native", "apple-native", "linux-native"] }
+rand = "0.8"
+base64 = "0.22"

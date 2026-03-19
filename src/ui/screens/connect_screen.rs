@@ -136,7 +136,11 @@ impl ConnectScreen {
     }
 
     fn needs_password(config: &ConnectionConfig) -> bool {
-        config.password.as_ref().map(|p| p.is_empty()).unwrap_or(true)
+        config
+            .password
+            .as_ref()
+            .map(|p| p.is_empty())
+            .unwrap_or(true)
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Option<ConnectScreenAction> {
@@ -236,7 +240,11 @@ impl ConnectScreen {
 
                                     ui.label("Password:");
                                     let has_pwd = !Self::needs_password(conn);
-                                    ui.label(if has_pwd { "✓ Saved" } else { "🔒 Required" });
+                                    ui.label(if has_pwd {
+                                        "✓ Saved"
+                                    } else {
+                                        "🔒 Required"
+                                    });
                                     ui.end_row();
                                 });
 
@@ -254,7 +262,8 @@ impl ConnectScreen {
                                 if Self::needs_password(conn) {
                                     self.password_prompt.open(conn.clone(), true);
                                 } else {
-                                    action = Some(ConnectScreenAction::TestConnection(conn.clone()));
+                                    action =
+                                        Some(ConnectScreenAction::TestConnection(conn.clone()));
                                 }
                             }
                         }

@@ -54,7 +54,8 @@ impl PgBrowserApp {
     fn handle_db_result(&mut self, result: DbResult) {
         match result {
             DbResult::Connected => {
-                self.connect_screen.set_status("Connected successfully".to_string(), false);
+                self.connect_screen
+                    .set_status("Connected successfully".to_string(), false);
                 self.current_screen = Screen::Browser;
                 if self.browser_screen.is_none() {
                     self.browser_screen = Some(BrowserScreen::new());
@@ -84,16 +85,25 @@ impl PgBrowserApp {
             DbResult::SchemaLoaded(tree) => {
                 self.schema_tree = tree;
                 if let Some(ref mut browser) = self.browser_screen {
-                    browser.set_status(format!("Loaded {} schemas", self.schema_tree.schemas.len()));
+                    browser
+                        .set_status(format!("Loaded {} schemas", self.schema_tree.schemas.len()));
                 }
                 self.pending_operations.retain(|op| op != "schema");
             }
             DbResult::QueryResults(results) => {
                 let row_count = match &results.result_type {
-                    crate::model::query_result::QueryResultType::Select { total_rows, .. } => *total_rows,
-                    crate::model::query_result::QueryResultType::Insert { rows_affected } => *rows_affected as usize,
-                    crate::model::query_result::QueryResultType::Update { rows_affected } => *rows_affected as usize,
-                    crate::model::query_result::QueryResultType::Delete { rows_affected } => *rows_affected as usize,
+                    crate::model::query_result::QueryResultType::Select { total_rows, .. } => {
+                        *total_rows
+                    }
+                    crate::model::query_result::QueryResultType::Insert { rows_affected } => {
+                        *rows_affected as usize
+                    }
+                    crate::model::query_result::QueryResultType::Update { rows_affected } => {
+                        *rows_affected as usize
+                    }
+                    crate::model::query_result::QueryResultType::Delete { rows_affected } => {
+                        *rows_affected as usize
+                    }
                     _ => 0,
                 };
                 self.query_result = Some(results);
@@ -119,7 +129,8 @@ impl PgBrowserApp {
                 }
             }
             DbResult::Error(error) => {
-                self.connect_screen.set_status(format!("Error: {}", error), true);
+                self.connect_screen
+                    .set_status(format!("Error: {}", error), true);
                 if let Some(ref mut browser) = self.browser_screen {
                     browser.set_status(format!("Error: {}", error));
                     browser.set_executing(false);
@@ -140,12 +151,14 @@ impl PgBrowserApp {
             ConnectScreenAction::Connect(config) => {
                 self.current_connection = Some(config.clone());
                 self.pending_operations.push("connect".to_string());
-                self.connect_screen.set_status("Connecting...".to_string(), false);
+                self.connect_screen
+                    .set_status("Connecting...".to_string(), false);
                 self.send_command(DbCommand::Connect(config));
             }
             ConnectScreenAction::TestConnection(config) => {
                 self.pending_operations.push("test".to_string());
-                self.connect_screen.set_status("Testing connection...".to_string(), false);
+                self.connect_screen
+                    .set_status("Testing connection...".to_string(), false);
                 self.send_command(DbCommand::TestConnection(config));
             }
         }
@@ -188,7 +201,9 @@ impl eframe::App for PgBrowserApp {
                         .as_ref()
                         .map(|c| c.display_name())
                         .unwrap_or_else(|| "Unknown".to_string());
-                    if let Some(action) = browser.show(ctx, &self.schema_tree, &mut self.query_result, &config_name) {
+                    if let Some(action) =
+                        browser.show(ctx, &self.schema_tree, &mut self.query_result, &config_name)
+                    {
                         self.handle_browser_action(action);
                     }
                 }

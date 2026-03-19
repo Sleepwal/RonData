@@ -61,7 +61,9 @@ impl SchemaQueries {
             let columns = Self::fetch_columns(client, schema, &table_name).await?;
             let indexes = Self::fetch_indexes(client, schema, &table_name).await?;
 
-            let estimated_rows = Self::estimate_row_count(client, schema, &table_name).await.unwrap_or(0);
+            let estimated_rows = Self::estimate_row_count(client, schema, &table_name)
+                .await
+                .unwrap_or(0);
 
             tables.push(Table {
                 schema: schema.to_string(),
@@ -174,7 +176,10 @@ impl SchemaQueries {
     }
 
     async fn estimate_row_count(client: &Client, _schema: &str, table: &str) -> Result<i64> {
-        let sql = format!("SELECT reltuples::BIGINT FROM pg_class WHERE relname = '{}'", table);
+        let sql = format!(
+            "SELECT reltuples::BIGINT FROM pg_class WHERE relname = '{}'",
+            table
+        );
 
         let row = client
             .query_one(&sql, &[])

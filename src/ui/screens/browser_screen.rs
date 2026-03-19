@@ -84,12 +84,14 @@ impl BrowserScreen {
                 if let Some(tree_action) = self.schema_tree.show(ui, schema_tree) {
                     match tree_action {
                         TreeAction::SelectTable(schema, table) => {
-                            let query = format!("SELECT * FROM \"{}\".\"{}\" LIMIT 100", schema, table);
+                            let query =
+                                format!("SELECT * FROM \"{}\".\"{}\" LIMIT 100", schema, table);
                             self.query_editor.set_query(query.clone());
                             action = Some(BrowserScreenAction::ExecuteQuery(query));
                         }
                         TreeAction::SelectView(schema, view) => {
-                            let query = format!("SELECT * FROM \"{}\".\"{}\" LIMIT 100", schema, view);
+                            let query =
+                                format!("SELECT * FROM \"{}\".\"{}\" LIMIT 100", schema, view);
                             self.query_editor.set_query(query.clone());
                             action = Some(BrowserScreenAction::ExecuteQuery(query));
                         }
