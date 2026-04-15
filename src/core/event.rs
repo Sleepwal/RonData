@@ -1,5 +1,6 @@
 use crate::model::cell_value::CellValue;
 use crate::model::connection_config::ConnectionConfig;
+use crate::model::query_history::QueryHistory;
 use crate::model::query_result::QueryResultSet;
 use crate::model::schema::SchemaTree;
 
@@ -24,6 +25,16 @@ pub enum DbCommand {
         pk: Vec<(String, CellValue)>,
     },
     ListDatabases(ConnectionConfig),
+    SaveQueryHistory {
+        query: String,
+        execution_time_ms: u128,
+        rows_affected: usize,
+        connection_name: String,
+    },
+    LoadQueryHistory,
+    DeleteQueryHistoryEntry(uuid::Uuid),
+    ToggleQueryHistoryFavorite(uuid::Uuid),
+    ClearQueryHistory,
 }
 
 #[derive(Debug, Clone)]
@@ -37,5 +48,7 @@ pub enum DbResult {
     RowInserted { rows_affected: u64 },
     RowDeleted { rows_affected: u64 },
     DatabasesListed(Vec<String>),
+    QueryHistoryLoaded(QueryHistory),
+    QueryHistorySaved(QueryHistory),
     Error(String),
 }

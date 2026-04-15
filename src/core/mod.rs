@@ -2,6 +2,7 @@ pub mod crypto;
 pub mod error;
 pub mod event;
 pub mod key_manager;
+pub mod sql_highlighter;
 
 pub use crypto::{decrypt, encrypt};
 pub use error::{DbError, Result};

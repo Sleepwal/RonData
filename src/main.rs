@@ -57,6 +57,8 @@ async fn handle_command(
     use crate::core::DbResult;
     use crate::db::client::DbClient;
     use crate::db::schema::SchemaQueries;
+    use crate::model::query_history::QueryHistoryEntry;
+    use crate::storage::QueryHistoryStore;
 
     match command {
         DbCommand::Connect(config) => match connection_manager.connect(&config).await {
@@ -131,6 +133,62 @@ async fn handle_command(
                 }
             } else {
                 DbResult::Error("Not connected".to_string())
+            }
+        }
+        DbCommand::SaveQueryHistory {
+            query,
+            execution_time_ms,
+            rows_affected,
+            connection_name,
+        } => {
+            let store = match QueryHistoryStore::new() {
+                Ok(s) => s,
+                Err(e) => return DbResult::Error(e.to_string()),
+            };
+            let entry = QueryHistoryEntry::new(query, execution_time_ms, rows_affected, connection_name);
+            match store.add_entry(entry) {
+                Ok(history) => DbResult::QueryHistorySaved(history),
+                Err(e) => DbResult::Error(e.to_string()),
+            }
+        }
+        DbCommand::LoadQueryHistory => {
+            let store = match QueryHistoryStore::new() {
+                Ok(s) => s,
+                Err(e) => return DbResult::Error(e.to_string()),
+            };
+            match store.load_history() {
+                Ok(history) => DbResult::QueryHistoryLoaded(history),
+                Err(e) => DbResult::Error(e.to_string()),
+            }
+        }
+        DbCommand::DeleteQueryHistoryEntry(id) => {
+            let store = match QueryHistoryStore::new() {
+                Ok(s) => s,
+                Err(e) => return DbResult::Error(e.to_string()),
+            };
+            match store.remove_entry(&id) {
+                Ok(history) => DbResult::QueryHistorySaved(history),
+                Err(e) => DbResult::Error(e.to_string()),
+            }
+        }
+        DbCommand::ToggleQueryHistoryFavorite(id) => {
+            let store = match QueryHistoryStore::new() {
+                Ok(s) => s,
+                Err(e) => return DbResult::Error(e.to_string()),
+            };
+            match store.toggle_favorite(&id) {
+                Ok(history) => DbResult::QueryHistorySaved(history),
+                Err(e) => DbResult::Error(e.to_string()),
+            }
+        }
+        DbCommand::ClearQueryHistory => {
+            let store = match QueryHistoryStore::new() {
+                Ok(s) => s,
+                Err(e) => return DbResult::Error(e.to_string()),
+            };
+            match store.clear_non_favorites() {
+                Ok(history) => DbResult::QueryHistorySaved(history),
+                Err(e) => DbResult::Error(e.to_string()),
             }
         }
     }

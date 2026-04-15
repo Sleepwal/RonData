@@ -1,14 +1,18 @@
+use crate::model::query_history::QueryHistory;
 use crate::model::query_result::QueryResultSet;
 use crate::model::schema::SchemaTree;
-use crate::ui::components::query_editor::QueryEditor;
-use crate::ui::components::result_table::ResultTable;
+use crate::ui::components::query_editor::{QueryEditor, QueryEditorAction};
+use crate::ui::components::query_history_panel::{HistoryAction, QueryHistoryPanel};
+use crate::ui::components::result_table::{export_result_to_csv, export_result_to_json, CopyFormat, ExportFormat, ResultTable, TableAction};
 use crate::ui::components::schema_tree::{SchemaTreeView, TreeAction};
 
 pub struct BrowserScreen {
     schema_tree: SchemaTreeView,
     query_editor: QueryEditor,
     result_table: ResultTable,
-    current_query: Option<String>,
+    history_panel: QueryHistoryPanel,
+    query_history: QueryHistory,
+    show_history_panel: bool,
     status_message: String,
     show_executing: bool,
 }
@@ -18,6 +22,15 @@ pub enum BrowserScreenAction {
     ExecuteQuery(String),
     Disconnect,
     RefreshSchema,
+    SaveQueryHistory {
+        query: String,
+        execution_time_ms: u128,
+        rows_affected: usize,
+    },
+    LoadQueryHistory,
+    DeleteQueryHistoryEntry(uuid::Uuid),
+    ToggleQueryHistoryFavorite(uuid::Uuid),
+    ClearQueryHistory,
 }
 
 impl BrowserScreen {
@@ -26,7 +39,9 @@ impl BrowserScreen {
             schema_tree: SchemaTreeView::new(),
             query_editor: QueryEditor::new(),
             result_table: ResultTable::new(),
-            current_query: None,
+            history_panel: QueryHistoryPanel::new(),
+            query_history: QueryHistory::new(500),
+            show_history_panel: false,
             status_message: String::new(),
             show_executing: false,
         }
@@ -42,6 +57,10 @@ impl BrowserScreen {
     pub fn set_status(&mut self, message: String) {
         self.status_message = message;
         self.show_executing = false;
+    }
+
+    pub fn set_query_history(&mut self, history: QueryHistory) {
+        self.query_history = history;
     }
 
     pub fn show(
@@ -70,6 +89,11 @@ impl BrowserScreen {
                     if !query.trim().is_empty() {
                         action = Some(BrowserScreenAction::ExecuteQuery(query));
                     }
+                }
+                ui.separator();
+                let history_icon = if self.show_history_panel { "📜 Hide History" } else { "📜 History" };
+                if ui.button(history_icon).clicked() {
+                    self.show_history_panel = !self.show_history_panel;
                 }
             });
         });
@@ -110,6 +134,34 @@ impl BrowserScreen {
                 }
             });
 
+        if self.show_history_panel {
+            egui::SidePanel::right("history_panel")
+                .resizable(true)
+                .default_width(300.0)
+                .min_width(200.0)
+                .show(ctx, |ui| {
+                    ui.heading("Query History");
+                    ui.separator();
+
+                    if let Some(history_action) = self.history_panel.show(ui, &self.query_history) {
+                        match history_action {
+                            HistoryAction::LoadQuery(query) => {
+                                self.query_editor.set_query(query);
+                            }
+                            HistoryAction::DeleteEntry(id) => {
+                                action = Some(BrowserScreenAction::DeleteQueryHistoryEntry(id));
+                            }
+                            HistoryAction::ToggleFavorite(id) => {
+                                action = Some(BrowserScreenAction::ToggleQueryHistoryFavorite(id));
+                            }
+                            HistoryAction::ClearNonFavorites => {
+                                action = Some(BrowserScreenAction::ClearQueryHistory);
+                            }
+                        }
+                    }
+                });
+        }
+
         egui::TopBottomPanel::bottom("status_bar")
             .exact_height(25.0)
             .show(ctx, |ui| {
@@ -127,12 +179,16 @@ impl BrowserScreen {
                 ui.heading("SQL Query");
                 ui.separator();
 
-                ui.add(
-                    egui::TextEdit::multiline(self.query_editor.get_query_mut())
-                        .code_editor()
-                        .desired_rows(10)
-                        .desired_width(f32::INFINITY),
-                );
+                if let Some(editor_action) = self.query_editor.show(ui, ctx) {
+                    match editor_action {
+                        QueryEditorAction::ExecuteQuery(query) => {
+                            action = Some(BrowserScreenAction::ExecuteQuery(query));
+                        }
+                        QueryEditorAction::ExecuteConfirmed(query) => {
+                            action = Some(BrowserScreenAction::ExecuteQuery(query));
+                        }
+                    }
+                }
             });
 
             ui.separator();
@@ -142,7 +198,38 @@ impl BrowserScreen {
                 ui.separator();
 
                 if let Some(result) = query_result {
-                    self.result_table.show(ui, result);
+                    if let Some(table_action) = self.result_table.show(ui, result) {
+                        match table_action {
+                            TableAction::CopyCell(value) => {
+                                ui.output_mut(|o| o.copied_text = value);
+                            }
+                            TableAction::CopyRow { values, format } => {
+                                let text = match format {
+                                    CopyFormat::TabSeparated => values.join("\t"),
+                                    CopyFormat::Json => {
+                                        let parts: Vec<String> = values
+                                            .iter()
+                                            .enumerate()
+                                            .map(|(i, v)| format!("\"col_{}\": \"{}\"", i, v.replace('"', "\\\"")))
+                                            .collect();
+                                        format!("{{{}}}", parts.join(", "))
+                                    }
+                                };
+                                ui.output_mut(|o| o.copied_text = text);
+                            }
+                            TableAction::ExportPage(export_format) => {
+                                let exported = match export_format {
+                                    ExportFormat::Csv => export_result_to_csv(result),
+                                    ExportFormat::Json => export_result_to_json(result),
+                                };
+                                if let Some(content) = exported {
+                                    ui.output_mut(|o| o.copied_text = content);
+                                    self.status_message = format!("Exported as {:?} to clipboard", export_format);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                 } else {
                     ui.label("Execute a query to see results");
                 }

@@ -18,6 +18,8 @@ pub struct PgBrowserApp {
     query_result: Option<QueryResultSet>,
     current_connection: Option<ConnectionConfig>,
     pending_operations: Vec<String>,
+    last_query_execution_time_ms: u128,
+    last_query_rows_affected: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +44,8 @@ impl PgBrowserApp {
             query_result: None,
             current_connection: None,
             pending_operations: Vec::new(),
+            last_query_execution_time_ms: 0,
+            last_query_rows_affected: 0,
         }
     }
 
@@ -62,6 +66,7 @@ impl PgBrowserApp {
                 }
                 self.pending_operations.retain(|op| op != "connect");
                 self.send_command(DbCommand::FetchSchema);
+                self.send_command(DbCommand::LoadQueryHistory);
             }
             DbResult::Disconnected => {
                 self.current_screen = Screen::Connect;
@@ -91,6 +96,7 @@ impl PgBrowserApp {
                 self.pending_operations.retain(|op| op != "schema");
             }
             DbResult::QueryResults(results) => {
+                self.last_query_execution_time_ms = results.execution_time_ms;
                 let row_count = match &results.result_type {
                     crate::model::query_result::QueryResultType::Select { total_rows, .. } => {
                         *total_rows
@@ -106,12 +112,25 @@ impl PgBrowserApp {
                     }
                     _ => 0,
                 };
+                self.last_query_rows_affected = row_count;
                 self.query_result = Some(results);
                 if let Some(ref mut browser) = self.browser_screen {
                     browser.set_status(format!("Query executed. {} rows affected", row_count));
                     browser.set_executing(false);
                 }
                 self.pending_operations.retain(|op| op != "query");
+
+                if let Some(ref config) = self.current_connection {
+                    let query = self.query_result.as_ref().map(|r| r.query.clone()).unwrap_or_default();
+                    if !query.is_empty() {
+                        self.send_command(DbCommand::SaveQueryHistory {
+                            query,
+                            execution_time_ms: self.last_query_execution_time_ms,
+                            rows_affected: self.last_query_rows_affected,
+                            connection_name: config.display_name(),
+                        });
+                    }
+                }
             }
             DbResult::RowUpdated { rows_affected } => {
                 if let Some(ref mut browser) = self.browser_screen {
@@ -133,6 +152,18 @@ impl PgBrowserApp {
                 self.connect_screen
                     .set_status("Database list loaded".to_string(), false);
                 self.pending_operations.retain(|op| op != "list_dbs");
+            }
+            DbResult::QueryHistoryLoaded(history) => {
+                if let Some(ref mut browser) = self.browser_screen {
+                    browser.set_query_history(history);
+                }
+                self.pending_operations.retain(|op| op != "load_history");
+            }
+            DbResult::QueryHistorySaved(history) => {
+                if let Some(ref mut browser) = self.browser_screen {
+                    browser.set_query_history(history);
+                }
+                self.pending_operations.retain(|op| op != "save_history");
             }
             DbResult::Error(error) => {
                 self.connect_screen
@@ -192,6 +223,36 @@ impl PgBrowserApp {
             BrowserScreenAction::RefreshSchema => {
                 self.pending_operations.push("schema".to_string());
                 self.send_command(DbCommand::FetchSchema);
+            }
+            BrowserScreenAction::SaveQueryHistory {
+                query,
+                execution_time_ms,
+                rows_affected,
+            } => {
+                let connection_name = self
+                    .current_connection
+                    .as_ref()
+                    .map(|c| c.display_name())
+                    .unwrap_or_default();
+                self.send_command(DbCommand::SaveQueryHistory {
+                    query,
+                    execution_time_ms,
+                    rows_affected,
+                    connection_name,
+                });
+            }
+            BrowserScreenAction::LoadQueryHistory => {
+                self.pending_operations.push("load_history".to_string());
+                self.send_command(DbCommand::LoadQueryHistory);
+            }
+            BrowserScreenAction::DeleteQueryHistoryEntry(id) => {
+                self.send_command(DbCommand::DeleteQueryHistoryEntry(id));
+            }
+            BrowserScreenAction::ToggleQueryHistoryFavorite(id) => {
+                self.send_command(DbCommand::ToggleQueryHistoryFavorite(id));
+            }
+            BrowserScreenAction::ClearQueryHistory => {
+                self.send_command(DbCommand::ClearQueryHistory);
             }
         }
     }
