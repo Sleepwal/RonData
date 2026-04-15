@@ -35,6 +35,11 @@ pub enum DbCommand {
     DeleteQueryHistoryEntry(uuid::Uuid),
     ToggleQueryHistoryFavorite(uuid::Uuid),
     ClearQueryHistory,
+    ExecuteImport {
+        statements: Vec<String>,
+    },
+    ExplainQuery(String),
+    ExplainAnalyzeQuery(String),
 }
 
 #[derive(Debug, Clone)]
@@ -50,5 +55,7 @@ pub enum DbResult {
     DatabasesListed(Vec<String>),
     QueryHistoryLoaded(QueryHistory),
     QueryHistorySaved(QueryHistory),
+    ImportCompleted { rows_imported: usize },
+    ExplainResult { raw_output: String, is_analyze: bool },
     Error(String),
 }

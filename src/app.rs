@@ -165,6 +165,18 @@ impl PgBrowserApp {
                 }
                 self.pending_operations.retain(|op| op != "save_history");
             }
+            DbResult::ImportCompleted { rows_imported } => {
+                if let Some(ref mut browser) = self.browser_screen {
+                    browser.set_import_result(rows_imported);
+                }
+                self.pending_operations.retain(|op| op != "import");
+            }
+            DbResult::ExplainResult { raw_output, is_analyze } => {
+                if let Some(ref mut browser) = self.browser_screen {
+                    browser.set_explain_result(raw_output, is_analyze);
+                }
+                self.pending_operations.retain(|op| op != "explain");
+            }
             DbResult::Error(error) => {
                 self.connect_screen
                     .set_status(format!("Error: {}", error), true);
@@ -253,6 +265,23 @@ impl PgBrowserApp {
             }
             BrowserScreenAction::ClearQueryHistory => {
                 self.send_command(DbCommand::ClearQueryHistory);
+            }
+            BrowserScreenAction::ExecuteImport { statements } => {
+                self.send_command(DbCommand::ExecuteImport { statements });
+            }
+            BrowserScreenAction::ExplainQuery(query) => {
+                self.pending_operations.push("explain".to_string());
+                if let Some(ref mut browser) = self.browser_screen {
+                    browser.set_executing(true);
+                }
+                self.send_command(DbCommand::ExplainQuery(query));
+            }
+            BrowserScreenAction::ExplainAnalyzeQuery(query) => {
+                self.pending_operations.push("explain".to_string());
+                if let Some(ref mut browser) = self.browser_screen {
+                    browser.set_executing(true);
+                }
+                self.send_command(DbCommand::ExplainAnalyzeQuery(query));
             }
         }
     }

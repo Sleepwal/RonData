@@ -85,22 +85,21 @@ impl QueryHistory {
     pub fn add(&mut self, entry: QueryHistoryEntry) {
         self.entries.insert(0, entry);
         if self.entries.len() > self.max_entries {
-            let non_favorites: Vec<usize> = self
-                .entries
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| !e.is_favorite)
-                .rev()
-                .map(|(i, _)| i)
-                .collect();
-
             let excess = self.entries.len() - self.max_entries;
-            for (count, idx) in non_favorites.into_iter().enumerate() {
-                if count >= excess {
-                    break;
+            let non_fav_count = self.entries.iter().filter(|e| !e.is_favorite).count();
+            let non_fav_to_keep = non_fav_count.saturating_sub(excess);
+            let mut kept = 0;
+            self.entries.retain(|e| {
+                if e.is_favorite {
+                    return true;
                 }
-                self.entries.remove(idx);
-            }
+                if kept < non_fav_to_keep {
+                    kept += 1;
+                    true
+                } else {
+                    false
+                }
+            });
         }
     }
 
@@ -128,5 +127,86 @@ impl QueryHistory {
 
     pub fn favorites(&self) -> Vec<&QueryHistoryEntry> {
         self.entries.iter().filter(|e| e.is_favorite).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_entry(query: &str, is_favorite: bool) -> QueryHistoryEntry {
+        let mut entry = QueryHistoryEntry::new(
+            query.to_string(),
+            100,
+            1,
+            "test_conn".to_string(),
+        );
+        entry.is_favorite = is_favorite;
+        entry
+    }
+
+    #[test]
+    fn test_add_removes_oldest_non_favorites() {
+        let mut history = QueryHistory::new(4);
+        history.add(make_entry("Q1", false));
+        history.add(make_entry("Q2", true));
+        history.add(make_entry("Q3", false));
+        history.add(make_entry("Q4", false));
+        assert_eq!(history.entries.len(), 4);
+
+        history.add(make_entry("Q5", false));
+        assert_eq!(history.entries.len(), 4);
+
+        let queries: Vec<&str> = history.entries.iter().map(|e| e.query.as_str()).collect();
+        assert_eq!(queries, ["Q5", "Q4", "Q3", "Q2"],
+            "Should remove oldest non-favorite (Q1), keep favorite (Q2)");
+    }
+
+    #[test]
+    fn test_add_interleaved_removes_oldest_non_favorites() {
+        let mut history = QueryHistory::new(4);
+        history.add(make_entry("A", false));
+        history.add(make_entry("B", true));
+        history.add(make_entry("C", false));
+        history.add(make_entry("D", true));
+        history.add(make_entry("E", false));
+        history.add(make_entry("F", true));
+
+        assert_eq!(history.entries.len(), 4);
+
+        let queries: Vec<&str> = history.entries.iter().map(|e| e.query.as_str()).collect();
+        assert_eq!(queries, ["F", "E", "D", "B"],
+            "Should remove 2 oldest non-favorites (A, C), keep newest non-favorite (E)");
+    }
+
+    #[test]
+    fn test_add_no_index_shift_bug() {
+        let mut history = QueryHistory::new(3);
+        history.add(make_entry("A", false));
+        history.add(make_entry("B", true));
+        history.add(make_entry("C", false));
+        history.add(make_entry("D", false));
+        history.add(make_entry("E", true));
+
+        assert_eq!(history.entries.len(), 3);
+
+        let queries: Vec<&str> = history.entries.iter().map(|e| e.query.as_str()).collect();
+        assert_eq!(queries, ["E", "D", "B"],
+            "Each overflow removes 1 oldest non-fav: add D removes A, add E removes C");
+    }
+
+    #[test]
+    fn test_add_removes_correct_entries_with_many_non_favorites() {
+        let mut history = QueryHistory::new(3);
+        history.add(make_entry("N1", false));
+        history.add(make_entry("N2", false));
+        history.add(make_entry("F1", true));
+        history.add(make_entry("N3", false));
+        history.add(make_entry("N4", false));
+        assert_eq!(history.entries.len(), 3);
+
+        let queries: Vec<&str> = history.entries.iter().map(|e| e.query.as_str()).collect();
+        assert_eq!(queries, ["N4", "N3", "F1"],
+            "Should keep favorite F1 and two newest non-favorites");
     }
 }

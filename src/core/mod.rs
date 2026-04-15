@@ -1,6 +1,9 @@
 pub mod crypto;
 pub mod error;
 pub mod event;
+pub mod exporter;
+pub mod explain_analyzer;
+pub mod importer;
 pub mod key_manager;
 pub mod sql_highlighter;
 

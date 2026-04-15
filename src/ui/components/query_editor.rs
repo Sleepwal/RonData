@@ -11,6 +11,8 @@ pub struct QueryEditor {
 pub enum QueryEditorAction {
     ExecuteQuery(String),
     ExecuteConfirmed(String),
+    ExplainQuery(String),
+    ExplainAnalyzeQuery(String),
 }
 
 impl QueryEditor {
@@ -53,6 +55,16 @@ impl QueryEditor {
                     action = Some(QueryEditorAction::ExecuteQuery(self.query.clone()));
                 }
             }
+            if ui.button("📊 Explain (F7)").clicked()
+                && !self.query.trim().is_empty()
+            {
+                action = Some(QueryEditorAction::ExplainQuery(self.query.clone()));
+            }
+            if ui.button("📊 Explain Analyze (F8)").clicked()
+                && !self.query.trim().is_empty()
+            {
+                action = Some(QueryEditorAction::ExplainAnalyzeQuery(self.query.clone()));
+            }
             if ui.button("🗑 Clear").clicked() {
                 self.clear();
             }
@@ -94,6 +106,12 @@ impl QueryEditor {
                     } else {
                         action = Some(QueryEditorAction::ExecuteQuery(self.query.clone()));
                     }
+                }
+                if input.key_pressed(egui::Key::F7) && !self.query.trim().is_empty() {
+                    action = Some(QueryEditorAction::ExplainQuery(self.query.clone()));
+                }
+                if input.key_pressed(egui::Key::F8) && !self.query.trim().is_empty() {
+                    action = Some(QueryEditorAction::ExplainAnalyzeQuery(self.query.clone()));
                 }
             });
         }

@@ -1,20 +1,36 @@
+use crate::core::explain_analyzer::ExplainResult;
 use crate::model::query_history::QueryHistory;
 use crate::model::query_result::QueryResultSet;
 use crate::model::schema::SchemaTree;
+use crate::ui::components::explain_view::ExplainView;
 use crate::ui::components::query_editor::{QueryEditor, QueryEditorAction};
 use crate::ui::components::query_history_panel::{HistoryAction, QueryHistoryPanel};
-use crate::ui::components::result_table::{export_result_to_csv, export_result_to_json, CopyFormat, ExportFormat, ResultTable, TableAction};
+use crate::ui::components::result_table::{CopyFormat, ExportFormat, ResultTable, TableAction, export_result_to_csv, export_result_to_json};
 use crate::ui::components::schema_tree::{SchemaTreeView, TreeAction};
+use crate::ui::dialogs::export_dialog::{ExportDialog, ExportDialogAction};
+use crate::ui::dialogs::import_dialog::{ImportDialog, ImportDialogAction};
 
 pub struct BrowserScreen {
     schema_tree: SchemaTreeView,
     query_editor: QueryEditor,
     result_table: ResultTable,
     history_panel: QueryHistoryPanel,
+    export_dialog: ExportDialog,
+    import_dialog: ImportDialog,
+    explain_view: ExplainView,
     query_history: QueryHistory,
     show_history_panel: bool,
+    explain_result: Option<ExplainResult>,
+    explain_raw_output: String,
+    result_tab: ResultTab,
     status_message: String,
     show_executing: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ResultTab {
+    Results,
+    Explain,
 }
 
 #[derive(Debug, Clone)]
@@ -31,6 +47,11 @@ pub enum BrowserScreenAction {
     DeleteQueryHistoryEntry(uuid::Uuid),
     ToggleQueryHistoryFavorite(uuid::Uuid),
     ClearQueryHistory,
+    ExecuteImport {
+        statements: Vec<String>,
+    },
+    ExplainQuery(String),
+    ExplainAnalyzeQuery(String),
 }
 
 impl BrowserScreen {
@@ -40,8 +61,14 @@ impl BrowserScreen {
             query_editor: QueryEditor::new(),
             result_table: ResultTable::new(),
             history_panel: QueryHistoryPanel::new(),
+            export_dialog: ExportDialog::new(),
+            import_dialog: ImportDialog::new(),
+            explain_view: ExplainView::new(),
             query_history: QueryHistory::new(500),
             show_history_panel: false,
+            explain_result: None,
+            explain_raw_output: String::new(),
+            result_tab: ResultTab::Results,
             status_message: String::new(),
             show_executing: false,
         }
@@ -61,6 +88,30 @@ impl BrowserScreen {
 
     pub fn set_query_history(&mut self, history: QueryHistory) {
         self.query_history = history;
+    }
+
+    pub fn set_import_result(&mut self, rows_imported: usize) {
+        self.import_dialog.rows_imported = rows_imported;
+        self.import_dialog.status_message = format!("Imported {} rows", rows_imported);
+        self.status_message = format!("Import completed: {} rows", rows_imported);
+    }
+
+    pub fn set_import_error(&mut self, error: String) {
+        self.import_dialog.error_message = Some(error.clone());
+        self.status_message = format!("Import error: {}", error);
+    }
+
+    pub fn set_explain_result(&mut self, raw_output: String, is_analyze: bool) {
+        let result = crate::core::explain_analyzer::parse_explain_output(&raw_output, is_analyze);
+        self.explain_result = Some(result);
+        self.explain_raw_output = raw_output;
+        self.result_tab = ResultTab::Explain;
+        self.show_executing = false;
+        self.status_message = if is_analyze {
+            "Explain Analyze completed".to_string()
+        } else {
+            "Explain completed".to_string()
+        };
     }
 
     pub fn show(
@@ -94,6 +145,13 @@ impl BrowserScreen {
                 let history_icon = if self.show_history_panel { "📜 Hide History" } else { "📜 History" };
                 if ui.button(history_icon).clicked() {
                     self.show_history_panel = !self.show_history_panel;
+                }
+                ui.separator();
+                if ui.button("📤 Export").clicked() {
+                    self.export_dialog.open();
+                }
+                if ui.button("📥 Import").clicked() {
+                    self.import_dialog.open();
                 }
             });
         });
@@ -182,10 +240,18 @@ impl BrowserScreen {
                 if let Some(editor_action) = self.query_editor.show(ui, ctx) {
                     match editor_action {
                         QueryEditorAction::ExecuteQuery(query) => {
+                            self.result_tab = ResultTab::Results;
                             action = Some(BrowserScreenAction::ExecuteQuery(query));
                         }
                         QueryEditorAction::ExecuteConfirmed(query) => {
+                            self.result_tab = ResultTab::Results;
                             action = Some(BrowserScreenAction::ExecuteQuery(query));
+                        }
+                        QueryEditorAction::ExplainQuery(query) => {
+                            action = Some(BrowserScreenAction::ExplainQuery(query));
+                        }
+                        QueryEditorAction::ExplainAnalyzeQuery(query) => {
+                            action = Some(BrowserScreenAction::ExplainAnalyzeQuery(query));
                         }
                     }
                 }
@@ -194,47 +260,110 @@ impl BrowserScreen {
             ui.separator();
 
             ui.vertical(|ui| {
-                ui.heading("Results");
+                ui.horizontal(|ui| {
+                    ui.heading("Results");
+                    ui.separator();
+                    ui.selectable_value(&mut self.result_tab, ResultTab::Results, "📊 Results");
+                    ui.selectable_value(&mut self.result_tab, ResultTab::Explain, "🔍 Explain");
+                });
                 ui.separator();
 
-                if let Some(result) = query_result {
-                    if let Some(table_action) = self.result_table.show(ui, result) {
-                        match table_action {
-                            TableAction::CopyCell(value) => {
-                                ui.output_mut(|o| o.copied_text = value);
-                            }
-                            TableAction::CopyRow { values, format } => {
-                                let text = match format {
-                                    CopyFormat::TabSeparated => values.join("\t"),
-                                    CopyFormat::Json => {
-                                        let parts: Vec<String> = values
-                                            .iter()
-                                            .enumerate()
-                                            .map(|(i, v)| format!("\"col_{}\": \"{}\"", i, v.replace('"', "\\\"")))
-                                            .collect();
-                                        format!("{{{}}}", parts.join(", "))
+                match self.result_tab {
+                    ResultTab::Results => {
+                        if let Some(result) = query_result {
+                            if let Some(table_action) = self.result_table.show(ui, result) {
+                                match table_action {
+                                    TableAction::CopyCell(value) => {
+                                        ui.output_mut(|o| o.copied_text = value);
                                     }
-                                };
-                                ui.output_mut(|o| o.copied_text = text);
-                            }
-                            TableAction::ExportPage(export_format) => {
-                                let exported = match export_format {
-                                    ExportFormat::Csv => export_result_to_csv(result),
-                                    ExportFormat::Json => export_result_to_json(result),
-                                };
-                                if let Some(content) = exported {
-                                    ui.output_mut(|o| o.copied_text = content);
-                                    self.status_message = format!("Exported as {:?} to clipboard", export_format);
+                                    TableAction::CopyRow { values, format } => {
+                                        let text = match format {
+                                            CopyFormat::TabSeparated => values.join("\t"),
+                                            CopyFormat::Json => {
+                                                let parts: Vec<String> = values
+                                                    .iter()
+                                                    .enumerate()
+                                                    .map(|(i, v)| format!("\"col_{}\": \"{}\"", i, v.replace('"', "\\\"")))
+                                                    .collect();
+                                                format!("{{{}}}", parts.join(", "))
+                                            }
+                                        };
+                                        ui.output_mut(|o| o.copied_text = text);
+                                    }
+                                    TableAction::ExportPage(export_format) => {
+                                        let exported = match export_format {
+                                            ExportFormat::Csv => export_result_to_csv(result),
+                                            ExportFormat::Json => export_result_to_json(result),
+                                        };
+                                        if let Some(content) = exported {
+                                            ui.output_mut(|o| o.copied_text = content);
+                                            self.status_message = format!("Exported as {:?} to clipboard", export_format);
+                                        }
+                                    }
+                                    _ => {}
                                 }
                             }
-                            _ => {}
+                        } else {
+                            ui.label("Execute a query to see results");
                         }
                     }
-                } else {
-                    ui.label("Execute a query to see results");
+                    ResultTab::Explain => {
+                        if let Some(ref explain) = self.explain_result {
+                            self.explain_view.show(ui, explain, &self.explain_raw_output);
+                        } else {
+                            ui.vertical_centered(|ui| {
+                                ui.add_space(40.0);
+                                ui.label("Run EXPLAIN (F7) or EXPLAIN ANALYZE (F8) to see the query plan");
+                            });
+                        }
+                    }
                 }
             });
         });
+
+        if let Some(result) = query_result {
+            if let Some(export_action) = self.export_dialog.show(ctx, result) {
+                match export_action {
+                    ExportDialogAction::ExportToClipboard => {
+                        match self.export_dialog.perform_export(result) {
+                            Ok(content) => {
+                                ctx.output_mut(|o| o.copied_text = content);
+                                self.status_message = "Data exported to clipboard".to_string();
+                            }
+                            Err(e) => {
+                                self.status_message = format!("Export error: {}", e);
+                            }
+                        }
+                        self.export_dialog.visible = false;
+                    }
+                    ExportDialogAction::Cancel => {}
+                }
+            }
+        }
+
+        if let Some(import_action) = self.import_dialog.show(ctx) {
+            match import_action {
+                ImportDialogAction::Import { options, .. } => {
+                    let file_path = self.import_dialog.file_path.clone();
+                    let (headers, rows) = match crate::core::importer::read_file_for_import(&file_path, &options) {
+                        Ok(data) => data,
+                        Err(e) => {
+                            self.set_import_error(e);
+                            return None;
+                        }
+                    };
+                    match crate::core::importer::generate_insert_sql(&options, &headers, &rows) {
+                        Ok(statements) => {
+                            action = Some(BrowserScreenAction::ExecuteImport { statements });
+                        }
+                        Err(e) => {
+                            self.set_import_error(e);
+                        }
+                    }
+                }
+                ImportDialogAction::Cancel => {}
+            }
+        }
 
         action
     }

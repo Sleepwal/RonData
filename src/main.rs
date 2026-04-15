@@ -191,5 +191,71 @@ async fn handle_command(
                 Err(e) => DbResult::Error(e.to_string()),
             }
         }
+        DbCommand::ExecuteImport { statements } => {
+            if let Some(client) = connection_manager.client() {
+                let mut total_imported = 0usize;
+                for stmt in &statements {
+                    if stmt.trim().eq_ignore_ascii_case("BEGIN")
+                        || stmt.trim().eq_ignore_ascii_case("COMMIT")
+                    {
+                        if let Err(e) = client.execute(stmt, &[]).await {
+                            return DbResult::Error(format!("Import transaction error: {}", e));
+                        }
+                        continue;
+                    }
+                    match client.execute(stmt, &[]).await {
+                        Ok(rows) => total_imported += rows as usize,
+                        Err(e) => return DbResult::Error(format!("Import error at statement: {}", e)),
+                    }
+                }
+                DbResult::ImportCompleted {
+                    rows_imported: total_imported,
+                }
+            } else {
+                DbResult::Error("Not connected".to_string())
+            }
+        }
+        DbCommand::ExplainQuery(query) => {
+            if let Some(client) = connection_manager.client() {
+                let explain_query = format!("EXPLAIN (FORMAT TEXT) {}", query);
+                match client.query(&explain_query, &[]).await {
+                    Ok(rows) => {
+                        let output: String = rows
+                            .iter()
+                            .filter_map(|row| row.get::<_, Option<String>>(0))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        DbResult::ExplainResult {
+                            raw_output: output,
+                            is_analyze: false,
+                        }
+                    }
+                    Err(e) => DbResult::Error(format!("Explain error: {}", e)),
+                }
+            } else {
+                DbResult::Error("Not connected".to_string())
+            }
+        }
+        DbCommand::ExplainAnalyzeQuery(query) => {
+            if let Some(client) = connection_manager.client() {
+                let explain_query = format!("EXPLAIN (ANALYZE, FORMAT TEXT) {}", query);
+                match client.query(&explain_query, &[]).await {
+                    Ok(rows) => {
+                        let output: String = rows
+                            .iter()
+                            .filter_map(|row| row.get::<_, Option<String>>(0))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        DbResult::ExplainResult {
+                            raw_output: output,
+                            is_analyze: true,
+                        }
+                    }
+                    Err(e) => DbResult::Error(format!("Explain Analyze error: {}", e)),
+                }
+            } else {
+                DbResult::Error("Not connected".to_string())
+            }
+        }
     }
 }
